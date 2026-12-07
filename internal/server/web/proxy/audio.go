@@ -192,15 +192,18 @@ func getTranscriptionsHandler(prod bool, client http.Client, e estimator) gin.Ha
 		var b bytes.Buffer
 		writer := multipart.NewWriter(&b)
 
-		err = writeFieldToBuffer([]string{
-			"model",
-			"language",
-			"prompt",
-			"response_format",
-			"temperature",
-		}, c, writer, map[string]string{
-			"response_format": "verbose_json",
-		})
+		// Only whisper is asked for verbose_json, which is where its duration
+		// comes from. The newer models reject that format and report what they
+		// cost in usage instead, so they get the format the client asked for.
+		model := c.PostForm("model")
+		verbose := transcriptionNeedsVerboseJson(model)
+
+		overWrites := map[string]string{}
+		if verbose {
+			overWrites["response_format"] = "verbose_json"
+		}
+
+		err = writeAllFieldsToBuffer(c, writer, overWrites)
 		if err != nil {
 			telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.write_field_to_buffer_error", nil, 1)
 			logError(log, "error when writing field to buffer", prod, err)
@@ -212,7 +215,7 @@ func getTranscriptionsHandler(prod bool, client http.Client, e estimator) gin.Ha
 		c.ShouldBind(&form)
 
 		if form.File != nil {
-			fieldWriter, err := writer.CreateFormFile("file", form.File.Filename)
+			fieldWriter, err := createFormFile(writer, "file", form.File)
 			if err != nil {
 				telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.create_transcription_file_error", nil, 1)
 				logError(log, "error when creating transcription file", prod, err)
@@ -269,6 +272,37 @@ func getTranscriptionsHandler(prod bool, client http.Client, e estimator) gin.Ha
 			format = "json"
 		}
 
+		if res.StatusCode == http.StatusOK && !verbose {
+			telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.success", nil, 1)
+			telemetry.Timing("bricksllm.proxy.get_transcriptions_handler.success_latency", dur, nil, 1)
+
+			secs, ok := transcriptionSeconds(bytes)
+			if !ok {
+				telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.missing_duration", nil, 1)
+				logError(log, "error when reading the audio duration from the openai transcriptions response", prod, errNoTranscriptionDuration)
+			}
+
+			if ok {
+				cost, err := e.EstimateTranscriptionCost(secs, model)
+				if err != nil {
+					telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.estimate_total_cost_error", nil, 1)
+					logError(log, "error when estimating openai cost", prod, err)
+				}
+
+				c.Set("costInUsd", cost)
+			}
+
+			// The body goes back as OpenAI sent it, usage and languages included.
+			for name, values := range res.Header {
+				for _, value := range values {
+					c.Header(name, value)
+				}
+			}
+
+			c.Data(res.StatusCode, res.Header.Get("Content-Type"), bytes)
+			return
+		}
+
 		for name, values := range res.Header {
 			for _, value := range values {
 				if strings.ToLower(name) == "content-type" {
@@ -291,7 +325,7 @@ func getTranscriptionsHandler(prod bool, client http.Client, e estimator) gin.Ha
 			}
 
 			if err == nil {
-				cost, err := e.EstimateTranscriptionCost(ar.Duration, c.GetString("model"))
+				cost, err := e.EstimateTranscriptionCost(ar.Duration, model)
 				if err != nil {
 					telemetry.Incr("bricksllm.proxy.get_transcriptions_handler.estimate_total_cost_error", nil, 1)
 					logError(log, "error when estimating openai cost", prod, err)
@@ -522,7 +556,7 @@ func logCreateSpeechRequest(log *zap.Logger, csr *goopenai.CreateSpeechRequest, 
 	}
 }
 
-func logCreateTranscriptionRequest(log *zap.Logger, model, language, prompt, responseFormat string, temperature float64, prod, private bool) {
+func logCreateTranscriptionRequest(log *zap.Logger, model, language string, languages []string, prompt, responseFormat string, temperature float64, prod, private bool) {
 	if prod {
 		fields := []zapcore.Field{
 			zap.String("model", model),
@@ -534,6 +568,10 @@ func logCreateTranscriptionRequest(log *zap.Logger, model, language, prompt, res
 
 		if len(language) != 0 {
 			fields = append(fields, zap.String("language", language))
+		}
+
+		if len(languages) != 0 {
+			fields = append(fields, zap.Strings("languages", languages))
 		}
 
 		if len(responseFormat) != 0 {

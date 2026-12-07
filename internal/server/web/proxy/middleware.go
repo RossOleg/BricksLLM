@@ -924,11 +924,12 @@ func getMiddleware(cpm CustomProvidersManager, rm routeManager, pm PoliciesManag
 			prompt := c.PostForm("prompt")
 			responseFormat := c.PostForm("response_format")
 			temperature := c.PostForm("temperature")
+			languages := c.PostFormArray("languages[]")
 
 			c.Set("model", model)
 
 			converted, _ := strconv.ParseFloat(temperature, 64)
-			logCreateTranscriptionRequest(logWithCid, model, language, prompt, responseFormat, converted, prod, private)
+			logCreateTranscriptionRequest(logWithCid, model, language, languages, prompt, responseFormat, converted, prod, private)
 		}
 
 		if c.FullPath() == "/api/providers/openai/v1/audio/translations" && c.Request.Method == http.MethodPost {
