@@ -46,12 +46,18 @@ func parseFinetuneModel(model string) string {
 // model - see lookupModelCost. A model missing from the maps costs nothing at
 // all in the accounting, which is the reason to keep them current.
 //
-// Prices taken from https://platform.openai.com/docs/pricing on 2026-09-17.
+// Prices taken from https://developers.openai.com/api/docs/pricing on 2026-12-08.
 var OpenAiPerThousandTokenCost = map[string]map[string]float64{
 	"prompt": {
 		// flagship
+		"gpt-6.2-astra": 0.008,
+		"gpt-6.2-sol":   0.002,
+		"gpt-6.1-sol":   0.002,
+		"gpt-6.1-terra": 0.001,
 		"gpt-6-astra":   0.01,
-		"gpt-5.6-sol":   0.004,
+		"gpt-6-sol":     0.002,
+		"gpt-6-luna":    0.0001,
+		"gpt-5.6-sol":   0.005,
 		"gpt-5.6-terra": 0.002,
 		"gpt-5.6-luna":  0.0002,
 		"gpt-5.6-cyber": 0.0125,
@@ -168,8 +174,14 @@ var OpenAiPerThousandTokenCost = map[string]map[string]float64{
 	},
 	"completion": {
 		// flagship
+		"gpt-6.2-astra": 0.04,
+		"gpt-6.2-sol":   0.01,
+		"gpt-6.1-sol":   0.01,
+		"gpt-6.1-terra": 0.005,
 		"gpt-6-astra":   0.05,
-		"gpt-5.6-sol":   0.02,
+		"gpt-6-sol":     0.01,
+		"gpt-6-luna":    0.0005,
+		"gpt-5.6-sol":   0.03,
 		"gpt-5.6-terra": 0.012,
 		"gpt-5.6-luna":  0.0012,
 		"gpt-5.6-cyber": 0.075,
